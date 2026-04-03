@@ -1,0 +1,9 @@
+[server]
+# Disables the file watcher that calls hasattr(module, '__file__')
+# on TensorFlow lazy-loader modules — which causes infinite recursion
+# with TF 2.19 + Keras 3.x
+fileWatcherType = "none"
+
+[runner]
+# Prevents Streamlit from inspecting imported module paths
+fastReruns = false
