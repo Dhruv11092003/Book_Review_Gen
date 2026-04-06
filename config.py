@@ -61,3 +61,30 @@ VALIDATION_SPLIT = 0.1
 MAX_SEQUENCE_LEN = 40   # n-gram window (tokens)
 TEMPERATURE      = 0.7  # generation creativity
 GENERATE_MAX_WORDS = 100  # words to generate per review
+
+# ── Transformer Model Settings ──────────────────────────────────
+TRANSFORMER_MODEL_NAME = "distilgpt2"  # Options: "distilgpt2", "gpt2"
+TRANSFORMER_MODEL_DIR = os.path.join(MODEL_DIR, "transformer")
+MAX_SEQ_LENGTH_TRANSFORMER = 256
+TRANSFORMER_BATCH_SIZE = 8
+TRANSFORMER_LEARNING_RATE = 5e-5
+TRANSFORMER_EPOCHS = 3
+TRANSFORMER_WARMUP_STEPS = 500
+
+# ── Generation Settings ──────────────────────────────────────────
+GENERATION_TEMPERATURE = 0.8
+GENERATION_TOP_K = 50
+GENERATION_TOP_P = 0.9
+GENERATION_REPETITION_PENALTY = 1.2
+GENERATION_MAX_NEW_TOKENS = 200
+
+# ── Hugging Face API Settings ─────────────────────────────────────
+HF_API_URL = "https://api-inference.huggingface.co/models/"
+HF_PRIMARY_MODEL = "meta-llama/Llama-3.2-3B-Instruct"
+HF_FALLBACK_MODELS = [
+    "mistralai/Mistral-7B-Instruct-v0.2",
+    "HuggingFaceH4/zephyr-7b-beta",
+]
+HF_MAX_RETRIES = 3
+HF_RETRY_DELAY = 20
+HF_RATE_LIMIT_DELAY = 60

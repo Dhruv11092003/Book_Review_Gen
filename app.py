@@ -1,25 +1,24 @@
 """
-app.py  —  Book Review Generator  (Final)
-─────────────────────────────────────────────────────────────
-Streamlit web interface for the AI Book Review Generator.
+app.py - AI Book Review Generator (v3.0)
+Enhanced with Transformer Model and Hugging Face API support
+
+Features:
+  - Three review engines: LSTM, Transformer, Hugging Face API
+  - Professional color scheme
+  - No emoji usage
+  - Comprehensive error handling
+  - Side-by-side comparison mode
+  - Clean, modern UI
 
 Pages:
-  🏠 Home        → Project intro + how it works
-  ✍️  Generate    → Main form → generates review text
-  📊 Dataset     → Dataset stats + category/sentiment charts
-  🧠 Model Info  → Architecture summary + loss/accuracy curves
-  📖 README      → Full project guide + flowcharts
-
-Fix applied:
-  - load_tokenizer() now handles ModuleNotFoundError for 'keras'
-    by patching sys.modules before unpickling. This happens when
-    the tokenizer was saved with tensorflow.keras but the current
-    environment only exposes 'keras' as a standalone package
-    (or vice-versa).
+  Home        - Project overview and capabilities
+  Generate    - Create reviews with engine selection
+  Dataset     - Dataset statistics and visualizations
+  Model Info  - Architecture details and training metrics
+  README      - Complete documentation
 
 Run:
     streamlit run app.py
-─────────────────────────────────────────────────────────────
 """
 
 import os
@@ -33,46 +32,25 @@ import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib
 from matplotlib.patches import FancyBboxPatch
-import matplotlib.pyplot as plt
 matplotlib.use("Agg")
 
-
-# ── Page config (must be FIRST Streamlit call) ────────────────
+# Page configuration
 st.set_page_config(
-    page_title="📚 AI Book Review Generator",
+    page_title="AI Book Review Generator",
     page_icon="📚",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-# ── Import paths from config ──────────────────────────────────
 from config import (
-    MODEL_PATH,
-    TOKENIZER_PATH,
-    HISTORY_PATH,
-    CLEANED_CSV,
-    MODEL_DIR,
-    SENTIMENTS,
-    RECOMMENDATIONS,
-    RATING_RANGE,
+    MODEL_PATH, TOKENIZER_PATH, HISTORY_PATH,
+    CLEANED_CSV, MODEL_DIR,
+    SENTIMENTS, RECOMMENDATIONS, RATING_RANGE,
 )
 
 
-# ─────────────────────────────────────────────────────────────
-#  KERAS COMPATIBILITY PATCH
-#  The tokenizer was serialised with tensorflow.keras; if the
-#  current env has a standalone 'keras' package, pickle fails
-#  with "No module named 'keras'".  We inject shims so pickle
-#  can find the classes it needs regardless of Keras version.
-# ─────────────────────────────────────────────────────────────
-
+# Keras compatibility patch
 def _patch_keras_for_pickle():
-    """
-    Inject shims so pickle can deserialise Keras Tokenizer
-    regardless of which Keras version saved it.
-    Uses ONLY standalone keras — never tensorflow.keras
-    (which triggers TF lazy_loader infinite recursion).
-    """
     try:
         from keras.src.legacy.preprocessing.text import Tokenizer as _Tok
     except Exception:
@@ -80,17 +58,12 @@ def _patch_keras_for_pickle():
             from keras.preprocessing.text import Tokenizer as _Tok
         except Exception:
             return
-
     paths = [
-        "keras.preprocessing",
-        "keras.preprocessing.text",
-        "keras.src.preprocessing",
-        "keras.src.preprocessing.text",
-        "keras.src.legacy",
-        "keras.src.legacy.preprocessing",
+        "keras.preprocessing", "keras.preprocessing.text",
+        "keras.src.preprocessing", "keras.src.preprocessing.text",
+        "keras.src.legacy", "keras.src.legacy.preprocessing",
         "keras.src.legacy.preprocessing.text",
-        "tensorflow.keras.preprocessing",
-        "tensorflow.keras.preprocessing.text",
+        "tensorflow.keras.preprocessing", "tensorflow.keras.preprocessing.text",
     ]
     for path in paths:
         if path not in sys.modules:
@@ -98,1096 +71,1193 @@ def _patch_keras_for_pickle():
         if path.endswith(".text"):
             sys.modules[path].Tokenizer = _Tok
 
+_patch_keras_for_pickle()
 
-_patch_keras_for_pickle()   # run at import time
 
-
-# ─────────────────────────────────────────────────────────────
-#  CUSTOM CSS
-# ─────────────────────────────────────────────────────────────
-
+# Custom CSS with professional color scheme
 st.markdown("""
 <style>
-    .main { background-color: #f8f9fa; }
+    .main { background-color: #f5f7fa; }
 
+    /* Sidebar styling */
     section[data-testid="stSidebar"] {
-        background: linear-gradient(180deg, #1a1a2e 0%, #16213e 100%);
-        
+        background: linear-gradient(180deg, #2c3e50 0%, #34495e 100%);
     }
-    section[data-testid="stSidebar"] * { color: #e0e0e0 !important; }
-
-    .review-box {
+    section[data-testid="stSidebar"] * { color: #ecf0f1 !important; }
+    section[data-testid="stSidebar"] .stRadio > label { color: #ecf0f1 !important; }
+    
+    /* LSTM review box - green accent */
+    .review-box-lstm {
         background: #ffffff;
-        border-left: 5px solid #4CAF50;
+        border-left: 5px solid #27ae60;
         border-radius: 8px;
-        padding: 20px 24px;
-        margin: 12px 0;
+        padding: 24px 28px;
+        margin: 16px 0;
         font-size: 1.05rem;
-        line-height: 1.75;
-        color: black;
-        box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+        line-height: 1.8;
+        color: #2c3e50;
+        box-shadow: 0 3px 10px rgba(0,0,0,0.08);
     }
+    
+    /* Transformer review box - purple accent */
+    .review-box-transformer {
+        background: #ffffff;
+        border-left: 5px solid #8e44ad;
+        border-radius: 8px;
+        padding: 24px 28px;
+        margin: 16px 0;
+        font-size: 1.05rem;
+        line-height: 1.8;
+        color: #2c3e50;
+        box-shadow: 0 3px 10px rgba(142,68,173,0.12);
+    }
+    
+    /* Hugging Face review box - blue accent */
+    .review-box-hf {
+        background: #ffffff;
+        border-left: 5px solid #3498db;
+        border-radius: 8px;
+        padding: 24px 28px;
+        margin: 16px 0;
+        font-size: 1.05rem;
+        line-height: 1.8;
+        color: #2c3e50;
+        box-shadow: 0 3px 10px rgba(52,152,219,0.12);
+    }
+    
+    /* Engine badges */
+    .engine-badge-lstm {
+        display: inline-block;
+        background: #d5f4e6;
+        color: #27ae60;
+        border: 1px solid #27ae60;
+        border-radius: 20px;
+        padding: 4px 14px;
+        font-size: 0.85rem;
+        font-weight: 700;
+        margin-bottom: 10px;
+    }
+    
+    .engine-badge-transformer {
+        display: inline-block;
+        background: #e8daef;
+        color: #8e44ad;
+        border: 1px solid #8e44ad;
+        border-radius: 20px;
+        padding: 4px 14px;
+        font-size: 0.85rem;
+        font-weight: 700;
+        margin-bottom: 10px;
+    }
+    
+    .engine-badge-hf {
+        display: inline-block;
+        background: #d6eaf8;
+        color: #3498db;
+        border: 1px solid #3498db;
+        border-radius: 20px;
+        padding: 4px 14px;
+        font-size: 0.85rem;
+        font-weight: 700;
+        margin-bottom: 10px;
+    }
+    
+    /* Metric cards */
     .metric-card {
         background: #ffffff;
-        border-radius: 10px;
-        padding: 18px;
+        border-radius: 12px;
+        padding: 20px;
         text-align: center;
-        box-shadow: 0 2px 8px rgba(0,0,0,0.07);
-        margin: 6px 0;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+        margin: 8px 0;
+        border-top: 4px solid #3498db;
     }
-    .metric-card h2 { color: #4CAF50; margin: 0; font-size: 2rem; }
-    .metric-card p  { color: #555; margin: 4px 0 0; font-size: 0.9rem; }
+    .metric-card h2 { 
+        color: #3498db; 
+        margin: 0; 
+        font-size: 2.2rem;
+        font-weight: 700;
+    }
+    .metric-card p { 
+        color: #7f8c8d; 
+        margin: 6px 0 0; 
+        font-size: 0.95rem;
+        font-weight: 500;
+    }
 
+    /* Info banner */
     .info-banner {
         background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-        border-radius: 10px;
-        padding: 16px 20px;
-        color:black;!important
-        
-        margin-bottom: 16px;
+        border-radius: 12px;
+        padding: 18px 24px;
+        color: white !important;
+        margin-bottom: 20px;
     }
+    
+    /* Step cards */
     .step-card {
         background: #ffffff;
-        border-radius: 8px;
-        padding: 14px 18px;
-        margin: 8px 0;
+        border-radius: 10px;
+        padding: 16px 20px;
+        margin: 10px 0;
         border-left: 4px solid #667eea;
-        box-shadow: 0 1px 4px rgba(0,0,0,0.06);
-            color:black;
+        box-shadow: 0 2px 6px rgba(0,0,0,0.06);
+        color: #2c3e50;
     }
+    
+    /* README sections */
     .readme-section {
         background: #ffffff;
-        color:black;
-        border-radius: 10px;
-        padding: 20px 28px;
-        margin: 14px 0;
+        color: #2c3e50;
+        border-radius: 12px;
+        padding: 24px 32px;
+        margin: 16px 0;
         box-shadow: 0 2px 8px rgba(0,0,0,0.06);
         border-top: 4px solid #667eea;
     }
+    
+    /* Status messages */
+    .status-success {
+        background: #d5f4e6;
+        color: #27ae60;
+        border-left: 4px solid #27ae60;
+        padding: 12px 16px;
+        border-radius: 6px;
+        margin: 12px 0;
+    }
+    
+    .status-error {
+        background: #fadbd8;
+        color: #e74c3c;
+        border-left: 4px solid #e74c3c;
+        padding: 12px 16px;
+        border-radius: 6px;
+        margin: 12px 0;
+    }
+    
+    .status-warning {
+        background: #fcf3cf;
+        color: #f39c12;
+        border-left: 4px solid #f39c12;
+        padding: 12px 16px;
+        border-radius: 6px;
+        margin: 12px 0;
+    }
+    
+    /* Hide Streamlit branding */
     #MainMenu { visibility: hidden; }
-    footer    { visibility: hidden; }
+    footer { visibility: hidden; }
+    
+    /* Headers */
+    h1 { color: #2c3e50; font-weight: 700; }
+    h2 { color: #34495e; font-weight: 600; }
+    h3 { color: #7f8c8d; font-weight: 600; }
 </style>
 """, unsafe_allow_html=True)
 
 
-# ─────────────────────────────────────────────────────────────
-#  CACHED LOADERS
-# ─────────────────────────────────────────────────────────────
-
-@st.cache_resource(show_spinner=False)
-def load_generator():
-    """
-    Returns (generate_fn, error_str).
-    error_str is None on success, message string on failure.
-    """
-    if not os.path.exists(MODEL_PATH):
-        return None, f"Model file not found: {MODEL_PATH}"
-    if not os.path.exists(TOKENIZER_PATH):
-        return None, f"Tokenizer not found: {TOKENIZER_PATH}"
-    try:
-        import importlib, sys
-        # Force fresh import so patch is applied before pickle.load runs
-        if "generate_review" in sys.modules:
-            del sys.modules["generate_review"]
-        from generate_review import generate
-        return generate, None
-    except Exception as exc:
-        import traceback
-        return None, traceback.format_exc()
+# Cached loaders
+@st.cache_data
+def load_dataset():
+    """Load the cleaned dataset"""
+    if not os.path.exists(CLEANED_CSV):
+        return None
+    return pd.read_csv(CLEANED_CSV)
 
 
-@st.cache_data(show_spinner=False)
-def load_history():
+@st.cache_data
+def load_training_history():
+    """Load LSTM training history"""
     if not os.path.exists(HISTORY_PATH):
         return None
     with open(HISTORY_PATH, "rb") as f:
         return pickle.load(f)
 
 
-@st.cache_data(show_spinner=False)
-def load_dataset():
-    if not os.path.exists(CLEANED_CSV):
-        return None
-    return pd.read_csv(CLEANED_CSV)
-
-
-@st.cache_data(show_spinner=False)
-def load_tokenizer():
-    """
-    Load the Keras Tokenizer from pickle.
-    Applies the keras-shim patch first so that objects saved under
-    either 'keras' or 'tensorflow.keras' can be deserialised.
-    """
-    if not os.path.exists(TOKENIZER_PATH):
-        return None
-    _patch_keras_for_pickle()
+# Review generation functions
+def generate_lstm_review(book_name, sentiment, rating, recommendation, max_words, temperature):
+    """Generate review using LSTM model"""
     try:
-        with open(TOKENIZER_PATH, "rb") as f:
-            return pickle.load(f)
-    except ModuleNotFoundError as e:
-        # Last-resort: patch the exact missing module name from the error
-        missing = str(e).replace("No module named ", "").strip("'\"")
-        if missing not in sys.modules:
-            try:
-                sys.modules[missing] = types.ModuleType(missing)
-            except Exception:
-                sys.modules[missing] = types.ModuleType(missing)
-        try:
-            with open(TOKENIZER_PATH, "rb") as f:
-                return pickle.load(f)
-        except Exception:
-            return None
-    except Exception:
-        return None
+        from generate_review import generate
+        review = generate(
+            item_name=book_name,
+            sentiment=sentiment,
+            rating=rating,
+            recommendation=recommendation,
+            max_words=max_words,
+            temperature=temperature
+        )
+        return review, None
+    except Exception as e:
+        return "", f"LSTM generation error: {str(e)}"
 
 
-# ─────────────────────────────────────────────────────────────
-#  SIDEBAR — navigation
-# ─────────────────────────────────────────────────────────────
+def generate_transformer_review(book_name, sentiment, rating, recommendation, max_words, temperature):
+    """Generate review using Transformer model"""
+    try:
+        from generate_transformer_review import generate
+        review = generate(
+            book_name=book_name,
+            sentiment=sentiment,
+            rating=rating,
+            recommendation=recommendation,
+            max_words=max_words,
+            temperature=temperature
+        )
+        return review, None
+    except FileNotFoundError:
+        return "", "Transformer model not found. Please train the model first using: python train_transformer.py"
+    except Exception as e:
+        return "", f"Transformer generation error: {str(e)}"
 
+
+def generate_hf_review(book_name, sentiment, rating, recommendation, max_words, api_key):
+    """Generate review using Hugging Face API"""
+    try:
+        from huggingface_review import hf_generate
+        review, error = hf_generate(
+            book_name=book_name,
+            sentiment=sentiment,
+            rating=rating,
+            recommendation=recommendation,
+            max_words=max_words,
+            api_key=api_key
+        )
+        return review, error
+    except ImportError:
+        return "", "huggingface_review.py not found. Please ensure the file exists."
+    except Exception as e:
+        return "", f"Hugging Face API error: {str(e)}"
+
+
+# Sidebar
 with st.sidebar:
-    st.markdown("## 📚 Book Review AI")
+    st.title("AI Book Review Generator")
     st.markdown("---")
+    
     page = st.radio(
-        "Navigate",
-        ["🏠 Home", "✍️ Generate Review", "📊 Dataset",
-         "🧠 Model Info", "📖 README & Guide"],
-        label_visibility="collapsed",
+        "Navigation",
+        ["Home", "Generate Review", "Dataset Analysis", "Model Information", "Documentation"],
+        label_visibility="collapsed"
     )
+    
     st.markdown("---")
-    model_ready = (os.path.exists(MODEL_PATH)
-                   and os.path.exists(TOKENIZER_PATH))
-    if model_ready:
-        st.success("✅ Model loaded & ready")
-    else:
-        st.error("❌ Model not found\nRun train_model.py first")
+    st.markdown("### Settings")
+    
+    # API Key inputs
+    with st.expander("API Configuration", expanded=False):
+        st.markdown("**Hugging Face API Token**")
+        hf_token = st.text_input(
+            "HF Token",
+            type="password",
+            value=os.environ.get("HF_API_TOKEN", ""),
+            help="Get free token at https://huggingface.co/settings/tokens",
+            label_visibility="collapsed"
+        )
+        if hf_token:
+            os.environ["HF_API_TOKEN"] = hf_token
+    
     st.markdown("---")
-    st.markdown(
-        "<small>Built with TensorFlow/Keras + Streamlit<br>"
-        "LSTM · Goodreads data · Synthetic reviews</small>",
-        unsafe_allow_html=True,
-    )
+    st.caption("v3.0 - Enhanced Edition")
 
 
-# ─────────────────────────────────────────────────────────────
-#  HELPERS
-# ─────────────────────────────────────────────────────────────
-
-def _argmin(lst): return lst.index(min(lst))
-def _argmax(lst): return lst.index(max(lst))
-
-
-# ═════════════════════════════════════════════════════════════
-#  PAGE 1  —  HOME
-# ═════════════════════════════════════════════════════════════
-
-if page == "🏠 Home":
-    st.title("📚 AI Book Review Generator")
-    st.markdown(
-        "<div class='info-banner'>"
-        "<b>What this does:</b> Enter a book name, choose sentiment and rating, "
-        "and the LSTM model generates a natural-language review — trained on "
-        "real Goodreads reviews."
-        "</div>",
-        unsafe_allow_html=True,
-    )
-
-    st.subheader("⚙️ How It Works")
+# Page routing
+if page == "Home":
+    # HOME PAGE
+    st.title("AI Book Review Generator")
+    st.markdown("### Intelligent Review Generation with Multiple AI Engines")
+    
+    # Overview
+    st.markdown("""
+    <div class='info-banner'>
+    <h3 style='margin-top:0; color:white;'>Project Overview</h3>
+    <p style='color:white; margin-bottom:0;'>
+    An advanced AI system that generates natural, coherent book reviews using three 
+    different neural network architectures. Choose from LSTM for speed, Transformer 
+    for quality, or Hugging Face API for production-grade results.
+    </p>
+    </div>
+    """, unsafe_allow_html=True)
+    
+    # Key features
     col1, col2 = st.columns(2)
+    
     with col1:
-        for icon, title, desc in [
-            ("1️⃣", "Data Collection",
-             "Goodreads reviews scraped + synthetic data generated"),
-            ("2️⃣", "Text Preprocessing",
-             "Cleaned, normalised, filtered to book reviews"),
-            ("3️⃣", "Tokenization",
-             "N-gram sequences with 40-token sliding window"),
-        ]:
-            st.markdown(
-                f"<div class='step-card'><b>{icon} {title}</b><br>"
-                f"<small>{desc}</small></div>",
-                unsafe_allow_html=True)
+        st.markdown("""
+        <div class='step-card'>
+        <h4>LSTM Model (Local)</h4>
+        <ul>
+            <li>Fast generation (1-2 seconds)</li>
+            <li>Works offline</li>
+            <li>Lightweight and efficient</li>
+            <li>Good for basic reviews</li>
+        </ul>
+        </div>
+        """, unsafe_allow_html=True)
+        
+        st.markdown("""
+        <div class='step-card'>
+        <h4>Transformer Model (Local)</h4>
+        <ul>
+            <li>High-quality coherent text</li>
+            <li>Fine-tuned DistilGPT-2</li>
+            <li>Excellent grammar and flow</li>
+            <li>Works offline</li>
+        </ul>
+        </div>
+        """, unsafe_allow_html=True)
+    
     with col2:
-        for icon, title, desc in [
-            ("4️⃣", "LSTM Model",
-             "2-layer stacked LSTM (128→64 units) + Dropout + Embedding"),
-            ("5️⃣", "Training",
-             "Early stopping, ReduceLR on plateau, best checkpoint saved"),
-            ("6️⃣", "Generation",
-             "Temperature sampling + repetition penalty for coherent output"),
-        ]:
-            st.markdown(
-                f"<div class='step-card'><b>{icon} {title}</b><br>"
-                f"<small>{desc}</small></div>",
-                unsafe_allow_html=True)
-
+        st.markdown("""
+        <div class='step-card'>
+        <h4>Hugging Face API</h4>
+        <ul>
+            <li>Production-grade quality</li>
+            <li>Access to latest models</li>
+            <li>100k characters/month free</li>
+            <li>No local resources needed</li>
+        </ul>
+        </div>
+        """, unsafe_allow_html=True)
+        
+        st.markdown("""
+        <div class='step-card'>
+        <h4>Comparison Mode</h4>
+        <ul>
+            <li>Generate with all engines</li>
+            <li>Side-by-side comparison</li>
+            <li>Evaluate quality differences</li>
+            <li>Choose best output</li>
+        </ul>
+        </div>
+        """, unsafe_allow_html=True)
+    
     st.markdown("---")
-    st.subheader("📈 Model Performance Snapshot")
-    history   = load_history()
-    tokenizer = load_tokenizer()
-
-    m1, m2, m3, m4 = st.columns(4)
-    for col, label, value in [
-        (m1, "Val Accuracy",
-         f"{max(history['val_accuracy'])*100:.1f}%" if history else "—"),
-        (m2, "Best Val Loss",
-         f"{min(history['val_loss']):.3f}" if history else "—"),
-        (m3, "Perplexity",
-         f"{math.exp(min(history['val_loss'])):.1f}" if history else "—"),
-        (m4, "Vocab Size",
-         f"{len(tokenizer.word_index):,}" if tokenizer else "—"),
-    ]:
-        with col:
-            st.markdown(
-                f"<div class='metric-card'><h2>{value}</h2><p>{label}</p></div>",
-                unsafe_allow_html=True)
-
-    st.markdown("---")
-    st.info("👈 Use the sidebar to navigate. Start with **✍️ Generate Review**!")
-
-
-# ═════════════════════════════════════════════════════════════
-#  PAGE 2  —  GENERATE REVIEW
-# ═════════════════════════════════════════════════════════════
-
-elif page == "✍️ Generate Review":
-    st.title("✍️ Generate a Book Review")
-    st.markdown("Fill in the details below and click **Generate**.")
-
-    if not model_ready:
-        st.error("⚠️ Model files not found. Run `python train_model.py` first.")
-        st.stop()
-
-    with st.form("review_form"):
-        col_left, col_right = st.columns([2, 1])
-        with col_left:
-            book_name = st.text_input(
-                "📖 Book Title",
-                placeholder="e.g. Atomic Habits, The Alchemist, Sapiens…")
-            st.text_area(
-                "📝 Short Description (optional)",
-                placeholder="e.g. A self-help book about building good habits…",
-                height=80)
-        with col_right:
-            sentiment      = st.selectbox("💬 Sentiment", SENTIMENTS)
-            rating         = st.select_slider("⭐ Rating", options=RATING_RANGE, value=5)
-            recommendation = st.selectbox("👍 Recommend?", RECOMMENDATIONS)
-
-        st.markdown("---")
-        with st.expander("🔧 Advanced Settings"):
-            ac1, ac2 = st.columns(2)
-            with ac1:
-                temperature = st.slider(
-                    "🌡️ Temperature", 0.2, 0.9, 0.45, 0.05,
-                    help="Lower = safer. Higher = creative. 0.45 is optimal.")
-            with ac2:
-                max_words = st.slider("📏 Length (words)", 30, 150, 80, 10)
-
-        submitted = st.form_submit_button(
-            "✨ Generate Review", use_container_width=True, type="primary")
-
-    if submitted:
-        if not book_name.strip():
-            st.warning("Please enter a book title.")
-        else:
-            gen, gen_err = load_generator()
-            if gen is None:
-                st.error("Could not load the generator.")
-                st.code(gen_err or "Unknown error", language="python")
-            else:
-                with st.spinner(f"Generating review for **{book_name}**…"):
-                    try:
-                        review = gen(
-                            item_name=book_name.strip(),
-                            sentiment=sentiment,
-                            rating=rating,
-                            recommendation=recommendation,
-                            max_words=max_words,
-                            temperature=temperature,
-                        )
-                    except Exception as e:
-                        st.error(f"Generation error: {e}")
-                        review = None
-
-                if review:
-                    st.success("✅ Review generated!")
-                    stars   = "⭐" * rating + "☆" * (5 - rating)
-                    s_emoji = {"Positive":"😊","Neutral":"😐","Negative":"😞"}.get(sentiment,"📝")
-                    r_emoji = {"Yes":"👍","No":"👎","Maybe":"🤔"}.get(recommendation,"")
-                    st.markdown(
-                        f"<div class='review-box'>"
-                        f"<b>📖 {book_name}</b> &nbsp; {stars} &nbsp;"
-                        f"{s_emoji} {sentiment} &nbsp; {r_emoji} Recommend: {recommendation}"
-                        f"<hr style='margin:10px 0;border-color:#eee'>"
-                        f"{review}</div>",
-                        unsafe_allow_html=True)
-                    with st.expander("📋 Generation Details"):
-                        d1, d2, d3 = st.columns(3)
-                        d1.metric("Temperature", temperature)
-                        d2.metric("Words", len(review.split()))
-                        d3.metric("Rating", f"{rating}/5")
-                    st.info(
-                        "💡 Click **Generate Review** again for a different version "
-                        "(temperature adds randomness each time).")
-
-
-# ═════════════════════════════════════════════════════════════
-#  PAGE 3  —  DATASET
-# ═════════════════════════════════════════════════════════════
-
-elif page == "📊 Dataset":
-    st.title("📊 Dataset Overview")
+    
+    # Dataset info
     df = load_dataset()
+    if df is not None:
+        st.markdown("### Dataset Statistics")
+        
+        col1, col2, col3, col4 = st.columns(4)
+        
+        with col1:
+            st.markdown(f"""
+            <div class='metric-card'>
+                <h2>{len(df):,}</h2>
+                <p>Total Reviews</p>
+            </div>
+            """, unsafe_allow_html=True)
+        
+        with col2:
+            st.markdown(f"""
+            <div class='metric-card'>
+                <h2>{df['item_name'].nunique():,}</h2>
+                <p>Unique Books</p>
+            </div>
+            """, unsafe_allow_html=True)
+        
+        with col3:
+            avg_rating = df['rating'].mean()
+            st.markdown(f"""
+            <div class='metric-card'>
+                <h2>{avg_rating:.1f}</h2>
+                <p>Average Rating</p>
+            </div>
+            """, unsafe_allow_html=True)
+        
+        with col4:
+            avg_length = df['cleaned_review'].str.split().str.len().mean()
+            st.markdown(f"""
+            <div class='metric-card'>
+                <h2>{avg_length:.0f}</h2>
+                <p>Avg Words/Review</p>
+            </div>
+            """, unsafe_allow_html=True)
+    
+    st.markdown("---")
+    
+    # Quick start
+    st.markdown("### Quick Start Guide")
+    
+    st.markdown("""
+    <div class='step-card'>
+    <h4>Step 1: Choose Your Engine</h4>
+    Navigate to <b>Generate Review</b> and select from LSTM, Transformer, Hugging Face, or Compare All modes.
+    </div>
+    """, unsafe_allow_html=True)
+    
+    st.markdown("""
+    <div class='step-card'>
+    <h4>Step 2: Configure Parameters</h4>
+    Enter book details (name, sentiment, rating, recommendation) and adjust generation settings.
+    </div>
+    """, unsafe_allow_html=True)
+    
+    st.markdown("""
+    <div class='step-card'>
+    <h4>Step 3: Generate & Compare</h4>
+    Click generate to create your review. Use comparison mode to evaluate different engines.
+    </div>
+    """, unsafe_allow_html=True)
+
+
+elif page == "Generate Review":
+    # GENERATE REVIEW PAGE
+    st.title("Generate Book Review")
+    
+    # Engine selection
+    st.markdown("### Select Generation Engine")
+    
+    col1, col2, col3, col4 = st.columns(4)
+    
+    with col1:
+        if st.button("LSTM Model", use_container_width=True, type="secondary"):
+            st.session_state.engine = "LSTM"
+    
+    with col2:
+        if st.button("Transformer Model", use_container_width=True, type="secondary"):
+            st.session_state.engine = "Transformer"
+    
+    with col3:
+        if st.button("Hugging Face API", use_container_width=True, type="secondary"):
+            st.session_state.engine = "HuggingFace"
+    
+    with col4:
+        if st.button("Compare All", use_container_width=True, type="primary"):
+            st.session_state.engine = "Compare"
+    
+    if 'engine' not in st.session_state:
+        st.session_state.engine = "Transformer"
+    
+    selected_engine = st.session_state.engine
+    
+    # Display current engine
+    engine_badges = {
+        "LSTM": "<span class='engine-badge-lstm'>LSTM Model (Fast)</span>",
+        "Transformer": "<span class='engine-badge-transformer'>Transformer Model (High Quality)</span>",
+        "HuggingFace": "<span class='engine-badge-hf'>Hugging Face API (Production Grade)</span>",
+        "Compare": "<span class='engine-badge-transformer'>Compare All Engines</span>"
+    }
+    
+    st.markdown(f"**Current Selection:** {engine_badges[selected_engine]}", unsafe_allow_html=True)
+    
+    st.markdown("---")
+    
+    # Input form
+    st.markdown("### Book Details")
+    
+    col1, col2 = st.columns(2)
+    
+    with col1:
+        book_name = st.text_input(
+            "Book Title",
+            value="Atomic Habits",
+            help="Enter the book title"
+        )
+        
+        sentiment = st.selectbox(
+            "Sentiment",
+            options=SENTIMENTS,
+            index=0,
+            help="Overall tone of the review"
+        )
+        
+        rating = st.select_slider(
+            "Rating",
+            options=RATING_RANGE,
+            value=5,
+            help="Star rating (1-5)"
+        )
+    
+    with col2:
+        recommendation = st.selectbox(
+            "Recommendation",
+            options=RECOMMENDATIONS,
+            index=0,
+            help="Would you recommend this book?"
+        )
+        
+        max_words = st.slider(
+            "Review Length (words)",
+            min_value=50,
+            max_value=200,
+            value=100,
+            step=10,
+            help="Approximate number of words to generate"
+        )
+        
+        if selected_engine in ["LSTM", "Transformer"]:
+            temperature = st.slider(
+                "Creativity (Temperature)",
+                min_value=0.3,
+                max_value=1.2,
+                value=0.8,
+                step=0.05,
+                help="Higher = more creative, Lower = more predictable"
+            )
+        else:
+            temperature = 0.8
+    
+    st.markdown("---")
+    
+    # Generate button
+    if st.button("Generate Review", type="primary", use_container_width=True):
+        
+        if selected_engine == "Compare":
+            # Compare all engines
+            st.markdown("### Generated Reviews - Comparison")
+            
+            col1, col2, col3 = st.columns(3)
+            
+            with col1:
+                st.markdown("<span class='engine-badge-lstm'>LSTM Model</span>", unsafe_allow_html=True)
+                with st.spinner("Generating with LSTM..."):
+                    lstm_review, lstm_error = generate_lstm_review(
+                        book_name, sentiment, rating, recommendation, max_words, temperature
+                    )
+                
+                if lstm_error:
+                    st.markdown(f"<div class='status-error'>{lstm_error}</div>", unsafe_allow_html=True)
+                else:
+                    st.markdown(f"<div class='review-box-lstm'>{lstm_review}</div>", unsafe_allow_html=True)
+                    st.caption(f"{len(lstm_review.split())} words")
+            
+            with col2:
+                st.markdown("<span class='engine-badge-transformer'>Transformer Model</span>", unsafe_allow_html=True)
+                with st.spinner("Generating with Transformer..."):
+                    trans_review, trans_error = generate_transformer_review(
+                        book_name, sentiment, rating, recommendation, max_words, temperature
+                    )
+                
+                if trans_error:
+                    st.markdown(f"<div class='status-error'>{trans_error}</div>", unsafe_allow_html=True)
+                else:
+                    st.markdown(f"<div class='review-box-transformer'>{trans_review}</div>", unsafe_allow_html=True)
+                    st.caption(f"{len(trans_review.split())} words")
+            
+            with col3:
+                st.markdown("<span class='engine-badge-hf'>Hugging Face API</span>", unsafe_allow_html=True)
+                hf_token = os.environ.get("HF_API_TOKEN", "")
+                
+                if not hf_token:
+                    st.markdown("<div class='status-warning'>No API token configured. Please add token in sidebar settings.</div>", unsafe_allow_html=True)
+                else:
+                    with st.spinner("Generating with Hugging Face..."):
+                        hf_review, hf_error = generate_hf_review(
+                            book_name, sentiment, rating, recommendation, max_words, hf_token
+                        )
+                    
+                    if hf_error:
+                        st.markdown(f"<div class='status-error'>{hf_error}</div>", unsafe_allow_html=True)
+                    else:
+                        st.markdown(f"<div class='review-box-hf'>{hf_review}</div>", unsafe_allow_html=True)
+                        st.caption(f"{len(hf_review.split())} words")
+        
+        else:
+            # Single engine generation
+            st.markdown("### Generated Review")
+            
+            if selected_engine == "LSTM":
+                st.markdown("<span class='engine-badge-lstm'>LSTM Model</span>", unsafe_allow_html=True)
+                with st.spinner("Generating review..."):
+                    review, error = generate_lstm_review(
+                        book_name, sentiment, rating, recommendation, max_words, temperature
+                    )
+                box_class = "review-box-lstm"
+            
+            elif selected_engine == "Transformer":
+                st.markdown("<span class='engine-badge-transformer'>Transformer Model</span>", unsafe_allow_html=True)
+                with st.spinner("Generating review..."):
+                    review, error = generate_transformer_review(
+                        book_name, sentiment, rating, recommendation, max_words, temperature
+                    )
+                box_class = "review-box-transformer"
+            
+            else:  # HuggingFace
+                st.markdown("<span class='engine-badge-hf'>Hugging Face API</span>", unsafe_allow_html=True)
+                hf_token = os.environ.get("HF_API_TOKEN", "")
+                
+                if not hf_token:
+                    st.error("Hugging Face API token not configured. Please add token in sidebar settings.")
+                    review, error = "", "No API token"
+                else:
+                    with st.spinner("Generating review..."):
+                        review, error = generate_hf_review(
+                            book_name, sentiment, rating, recommendation, max_words, hf_token
+                        )
+                box_class = "review-box-hf"
+            
+            if error:
+                st.markdown(f"<div class='status-error'><b>Error:</b> {error}</div>", unsafe_allow_html=True)
+            else:
+                st.markdown(f"<div class='{box_class}'>{review}</div>", unsafe_allow_html=True)
+                
+                # Stats
+                word_count = len(review.split())
+                char_count = len(review)
+                
+                col1, col2, col3 = st.columns(3)
+                with col1:
+                    st.metric("Word Count", word_count)
+                with col2:
+                    st.metric("Character Count", char_count)
+                with col3:
+                    st.metric("Sentences", review.count('.') + review.count('!') + review.count('?'))
+
+
+elif page == "Dataset Analysis":
+    # DATASET PAGE
+    st.title("Dataset Analysis")
+    
+    df = load_dataset()
+    
     if df is None:
-        st.error("Cleaned CSV not found. Run `python preprocess.py` first.")
-        st.stop()
-
-    s1, s2, s3, s4 = st.columns(4)
-    s1.metric("Total Reviews", f"{len(df):,}")
-    s2.metric("Columns", len(df.columns))
-    if "sentiment" in df.columns:
-        s3.metric("Sentiment Types", df["sentiment"].nunique())
-    if "rating" in df.columns and pd.api.types.is_numeric_dtype(df["rating"]):
-        s4.metric("Avg Rating", f"{df['rating'].mean():.1f} ⭐")
-
-    st.markdown("---")
-    st.subheader("👀 Sample Reviews")
-    show_cols = [c for c in ["book_name","sentiment","rating",
-                              "recommendation","review_text"] if c in df.columns]
-    st.dataframe(df[show_cols].head(10) if show_cols else df.head(10),
-                 use_container_width=True)
-
-    st.markdown("---")
-    st.subheader("📈 Distribution Charts")
-    cc1, cc2 = st.columns(2)
-
-    with cc1:
-        if "sentiment" in df.columns:
-            st.markdown("**Sentiment Distribution**")
-            sc = df["sentiment"].value_counts()
-            colors = {"Positive":"#4CAF50","Neutral":"#FFC107","Negative":"#F44336"}
-            fig, ax = plt.subplots(figsize=(5,4))
-            bars = ax.bar(sc.index, sc.values,
-                          color=[colors.get(s,"#9E9E9E") for s in sc.index],
-                          edgecolor="white", linewidth=1.2)
-            for b in bars:
-                ax.text(b.get_x()+b.get_width()/2, b.get_height()+5,
-                        str(int(b.get_height())), ha="center", va="bottom")
-            ax.set_title("Sentiment Distribution"); ax.set_ylabel("Count")
-            ax.spines[["top","right"]].set_visible(False)
-            plt.tight_layout(); st.pyplot(fig); plt.close(fig)
-
-    with cc2:
-        if "rating" in df.columns and pd.api.types.is_numeric_dtype(df["rating"]):
-            st.markdown("**Rating Distribution**")
-            rc = df["rating"].value_counts().sort_index()
-            fig, ax = plt.subplots(figsize=(5,4))
-            ax.bar(rc.index.astype(str), rc.values, color="#667eea",
-                   edgecolor="white", linewidth=1.2)
-            for x, y in zip(rc.index, rc.values):
-                ax.text(str(x), y+2, str(y), ha="center", va="bottom")
-            ax.set_title("Rating Distribution"); ax.set_ylabel("Count")
-            ax.spines[["top","right"]].set_visible(False)
-            plt.tight_layout(); st.pyplot(fig); plt.close(fig)
-
-    if "review_text" in df.columns:
-        st.markdown("---")
-        st.markdown("**Review Length Distribution (words)**")
-        wc = df["review_text"].dropna().apply(lambda x: len(str(x).split()))
-        fig, ax = plt.subplots(figsize=(10,3))
-        ax.hist(wc, bins=40, color="#764ba2", edgecolor="white", linewidth=0.8)
-        ax.axvline(wc.mean(), color="red", linestyle="--",
-                   label=f"Mean: {wc.mean():.0f} words")
-        ax.set_xlabel("Words per Review"); ax.set_ylabel("Count")
-        ax.set_title("Review Length Distribution"); ax.legend()
-        ax.spines[["top","right"]].set_visible(False)
-        plt.tight_layout(); st.pyplot(fig); plt.close(fig)
-
-
-# ═════════════════════════════════════════════════════════════
-#  PAGE 4  —  MODEL INFO
-# ═════════════════════════════════════════════════════════════
-
-elif page == "🧠 Model Info":
-    st.title("🧠 Model Information")
-
-    st.subheader("🏗️ LSTM Architecture")
-    st.dataframe(pd.DataFrame({
-        "Layer":   ["Embedding","LSTM 1","Dropout 1","LSTM 2","Dropout 2","Dense (Output)"],
-        "Details": ["vocab_size × 64  — learns dense word vectors",
-                    "128 units, return_sequences=True",
-                    "rate=0.2",
-                    "64 units, return_sequences=False",
-                    "rate=0.2",
-                    "vocab_size units, softmax"],
-        "Purpose": ["Similar words cluster in embedding space",
-                    "Reads every token; passes state to LSTM 2",
-                    "Randomly zeros 20% of units — prevents overfitting",
-                    "Compresses to final context vector",
-                    "Extra regularisation before output",
-                    "P(next word | context) over full vocabulary"],
-    }), use_container_width=True, hide_index=True)
-
-    st.markdown("---")
-    st.subheader("⚙️ Hyper-parameters")
-    hp1, hp2, hp3 = st.columns(3)
-    params = [
-        ("Embedding Dim","64"), ("LSTM Units 1","128"),
-        ("LSTM Units 2","64"), ("Dropout Rate","0.2"),
-        ("Batch Size","32"), ("Max Epochs","80"),
-        ("Seq Length","40 tokens"), ("Loss","sparse_categorical_crossentropy"),
-        ("Optimizer","Adam lr=0.001"), ("Early Stopping","patience=8"),
-        ("ReduceLR","factor=0.5, patience=4"), ("Default Temp","0.45"),
-    ]
-    for col, chunk in zip([hp1, hp2, hp3], [params[:4], params[4:8], params[8:]]):
-        with col:
-            for k, v in chunk:
-                st.markdown(f"**{k}:** `{v}`")
-
-    st.markdown("---")
-    st.subheader("📈 Training Results")
-    history = load_history()
-    if history is None:
-        st.warning("History not found. Run `python train_model.py` first.")
+        st.error("Dataset not found. Please ensure cleaned_reviews.csv exists.")
     else:
-        be  = _argmin(history["val_loss"]) + 1
-        bvl = min(history["val_loss"])
-        bva = history["val_accuracy"][be-1]*100
-        ppl = math.exp(bvl)
-        er  = len(history["loss"])
-        r1,r2,r3,r4,r5 = st.columns(5)
-        r1.metric("Epochs", er); r2.metric("Best Epoch", be)
-        r3.metric("Val Loss", f"{bvl:.4f}"); r4.metric("Val Acc", f"{bva:.1f}%")
-        r5.metric("Perplexity", f"{ppl:.1f}")
-
+        # Summary statistics
+        st.markdown("### Summary Statistics")
+        
+        col1, col2, col3, col4, col5 = st.columns(5)
+        
+        with col1:
+            st.markdown(f"""
+            <div class='metric-card'>
+                <h2>{len(df):,}</h2>
+                <p>Total Reviews</p>
+            </div>
+            """, unsafe_allow_html=True)
+        
+        with col2:
+            st.markdown(f"""
+            <div class='metric-card'>
+                <h2>{df['item_name'].nunique():,}</h2>
+                <p>Unique Books</p>
+            </div>
+            """, unsafe_allow_html=True)
+        
+        with col3:
+            avg_rating = df['rating'].mean()
+            st.markdown(f"""
+            <div class='metric-card'>
+                <h2>{avg_rating:.1f}</h2>
+                <p>Avg Rating</p>
+            </div>
+            """, unsafe_allow_html=True)
+        
+        with col4:
+            avg_words = df['cleaned_review'].str.split().str.len().mean()
+            st.markdown(f"""
+            <div class='metric-card'>
+                <h2>{avg_words:.0f}</h2>
+                <p>Avg Words</p>
+            </div>
+            """, unsafe_allow_html=True)
+        
+        with col5:
+            total_words = df['cleaned_review'].str.split().str.len().sum()
+            st.markdown(f"""
+            <div class='metric-card'>
+                <h2>{total_words/1000:.1f}K</h2>
+                <p>Total Words</p>
+            </div>
+            """, unsafe_allow_html=True)
+        
         st.markdown("---")
-        st.subheader("📉 Training Curves")
-        ep = list(range(1, er+1))
-        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13,5))
-        ax1.plot(ep, history["loss"],     "b-o", ms=3, label="Train loss")
-        ax1.plot(ep, history["val_loss"], "r-o", ms=3, label="Val loss")
-        ax1.axvline(be, color="green", ls="--", alpha=0.7, label=f"Best: {be}")
-        ax1.set_title("Loss"); ax1.set_xlabel("Epoch")
-        ax1.legend(); ax1.grid(alpha=0.3)
-        ax1.spines[["top","right"]].set_visible(False)
-
-        ax2.plot(ep, [v*100 for v in history["accuracy"]],     "b-o", ms=3, label="Train acc")
-        ax2.plot(ep, [v*100 for v in history["val_accuracy"]], "r-o", ms=3, label="Val acc")
-        bae = _argmax(history["val_accuracy"]) + 1
-        ax2.axvline(bae, color="green", ls="--", alpha=0.7, label=f"Best: {bae}")
-        ax2.set_title("Accuracy"); ax2.set_xlabel("Epoch")
-        ax2.legend(); ax2.grid(alpha=0.3)
-        ax2.spines[["top","right"]].set_visible(False)
-
-        plt.tight_layout(); st.pyplot(fig); plt.close(fig)
-
-    st.markdown("---")
-    st.subheader("📚 Vocabulary")
-    tokenizer = load_tokenizer()
-    if tokenizer:
-        vc   = len(tokenizer.word_index)
-        top30 = [w for w,_ in sorted(tokenizer.word_index.items(), key=lambda x:x[1])[:30]]
-        c1, c2 = st.columns([1,2])
-        c1.metric("Vocab Size", f"{vc:,} words")
-        c2.markdown("**Top 30 most frequent words:**")
-        c2.write(top30)
-
-    st.markdown("---")
-    st.subheader("🎛️ Generation Algorithm")
-    st.markdown("""
-**Seed construction:**
-```
-seed = "books {sentiment} {rating}stars {recommendation} {book_title}"
-```
-**Temperature sampling:** raw softmax ÷ temperature → re-normalise → sample.
-Low (0.3) = safe/repetitive. High (0.7) = creative/risky. **Optimal: 0.45**
-
-**Repetition penalty:** words used in last 8 tokens get probability × 0.6 → prevents loops.
-
-**Ban list:** HTML artifacts (`br`,`amp`), foreign words, social-media tokens zeroed before sampling.
-""")
-
-
-# ═════════════════════════════════════════════════════════════
-#  PAGE 5  —  README & GUIDE
-# ═════════════════════════════════════════════════════════════
-
-elif page == "📖 README & Guide":
-    st.title("📖 Project README & Complete Guide")
-    st.markdown(
-        "<div class='info-banner'>"
-        "Everything you need to understand, reproduce, and extend this project — "
-        "from raw data to a live Streamlit app."
-        "</div>",
-        unsafe_allow_html=True)
-
-    # TABLE OF CONTENTS
-    with st.expander("📋 Table of Contents", expanded=True):
-        st.markdown("""
-1. Project Goal  
-2. Tech Stack  
-3. Folder Structure  
-4. Full Pipeline Flowchart  
-5. Step-by-Step Build Guide  
-6. LSTM Architecture Diagram  
-7. Data Flow Diagram  
-8. Text Generation Algorithm Flowchart  
-9. Model Results  
-10. How to Run  
-11. Troubleshooting  
-""")
-
-    # ── 1. PROJECT GOAL ───────────────────────────────────────
-    st.markdown("---")
-    st.header("1 · Project Goal")
-    st.markdown("""
-<div class='readme-section'>
-
-**Build a Generative AI system that produces natural-language book reviews** from user inputs:
-
-| Input | Options |
-|---|---|
-| Book Title | Any title |
-| Sentiment | Positive · Neutral · Negative |
-| Rating | 1 ⭐ – 5 ⭐ |
-| Recommendation | Yes · No · Maybe |
-
-The LSTM model is trained on **real Goodreads reviews + synthetic data** and generates a 
-coherent, sentiment-appropriate review of configurable length.
-
-> **Why LSTM?** Long Short-Term Memory networks model sequential text.  
-> They remember context from earlier in a sentence — essential for readable prose generation.
-
-</div>
-""", unsafe_allow_html=True)
-
-    # ── 2. TECH STACK ─────────────────────────────────────────
-    st.markdown("---")
-    st.header("2 · Tech Stack")
-    tc1, tc2 = st.columns(2)
-    with tc1:
-        st.markdown("""
-| Purpose | Library |
-|---|---|
-| Data wrangling | `pandas`, `numpy` |
-| NLP / cleaning | `nltk`, `contractions`, `re` |
-| ML model | `TensorFlow / Keras` |
-| Scraping | `requests`, `BeautifulSoup4` |
-""")
-    with tc2:
-        st.markdown("""
-| Purpose | Library |
-|---|---|
-| Web UI | `Streamlit` |
-| Visualisation | `matplotlib`, `seaborn` |
-| Serialisation | `pickle` |
-| Fake browser headers | `fake-useragent` |
-""")
-
-    # ── 3. FOLDER STRUCTURE ───────────────────────────────────
-    st.markdown("---")
-    st.header("3 · Folder Structure")
-    st.code("""
-review_generator_project/
-│
-├── data/
-│   ├── raw/
-│   │   ├── goodreads_reviews.csv       ← scraped Goodreads data
-│   │   └── synthetic_reviews.csv       ← template-generated reviews
-│   ├── processed/
-│   │   ├── combined_reviews.csv        ← all sources merged
-│   │   ├── cleaned_reviews.csv         ← after preprocessing
-│   │   └── processed_data.pkl          ← tokenised X, y arrays
-│   └── enriched/                       ← URL-enriched data (optional)
-│
-├── model/
-│   ├── lstm_model.h5                   ← trained LSTM weights
-│   ├── tokenizer.pkl                   ← fitted Keras Tokenizer
-│   ├── training_history.pkl            ← loss/accuracy per epoch
-│   ├── loss_curve.png                  ← saved plot
-│   └── accuracy_curve.png             ← saved plot
-│
-├── scrapers/
-│   ├── goodreads_scraper.py
-│   ├── amazon_scraper.py
-│   ├── flipkart_scraper.py
-│   ├── imdb_scraper.py
-│   └── url_router.py
-│
-├── config.py                 ← ALL settings in one place
-├── data_collection.py        ← orchestrates all data sources
-├── synthetic_generator.py    ← template-based review generation
-├── preprocess.py             ← text cleaning pipeline
-├── tokenize_sequences.py     ← n-gram sequence builder
-├── train_model.py            ← LSTM build + training
-├── evaluate_model.py         ← plots + sample generation
-├── generate_review.py        ← inference engine
-├── app.py                    ← Streamlit UI  ← YOU ARE HERE
-└── requirements.txt
-""", language="")
-
-    # ── 4. FULL PIPELINE FLOWCHART ────────────────────────────
-    st.markdown("---")
-    st.header("4 · Full Pipeline Flowchart")
-
-    fig, ax = plt.subplots(figsize=(11, 9))
-    ax.set_xlim(0, 11); ax.set_ylim(0, 18); ax.axis("off")
-
-    pipeline = [
-        # (x_center, y_center, label, facecolor, edgecolor)
-        (5.5, 17.0, "📦  RAW DATA SOURCES\nGoodreads scraper  |  Synthetic generator  |  CSV upload",
-         "#e8f5e9","#388E3C"),
-        (5.5, 14.5, "🔀  data_collection.py\nMerge all sources → combined_reviews.csv",
-         "#f3e5f5","#6A1B9A"),
-        (5.5, 12.0, "🧹  preprocess.py\nLowercase · expand contractions · remove HTML\n"
-                    "add prefix 'books {sentiment} {rating}stars {rec}' → cleaned_reviews.csv",
-         "#fce4ec","#C62828"),
-        (5.5,  9.5, "🔢  tokenize_sequences.py\nFit Tokenizer → build 40-token n-gram windows\n"
-                    "X = first 39 tokens,  y = 40th token → processed_data.pkl",
-         "#e3f2fd","#1565C0"),
-        (5.5,  7.0, "🧠  train_model.py\nEmbedding → LSTM(128) → Dropout → LSTM(64) → Dense(softmax)\n"
-                    "EarlyStopping · ReduceLR · ModelCheckpoint → lstm_model.h5",
-         "#f3e5f5","#6A1B9A"),
-        (5.5,  4.5, "📊  evaluate_model.py\nPlot loss/accuracy curves · print perplexity\n"
-                    "generate 5 sample reviews for visual inspection",
-         "#fff8e1","#F57F17"),
-        (5.5,  2.0, "💬  generate_review.py  +  app.py\nSeed → temperature sampling → review text\n"
-                    "Streamlit UI for interactive generation",
-         "#e8f5e9","#388E3C"),
-    ]
-
-    for x, y, label, fc, ec in pipeline:
-        h = 1.1
-        ax.add_patch(FancyBboxPatch(
-            (x-4.8, y-h/2), 9.6, h,
-            boxstyle="round,pad=0.12",
-            facecolor=fc, edgecolor=ec, linewidth=2.0, zorder=2))
         
-        ax.text(x, y, label,
-                ha="center", va="center",
-                fontsize=8, fontweight="bold",
-                multialignment="center", zorder=3)
-
-    for i in range(len(pipeline)-1):
-        _, y_top, *_ = pipeline[i]
-        _, y_bot, *_ = pipeline[i+1]
+        # Distribution charts
+        col1, col2 = st.columns(2)
         
-        ax.annotate("",
-                    xy=(5.5, y_bot+0.55),
-                    xytext=(5.5, y_top-0.55),
-                    arrowprops=dict(arrowstyle="-|>", color="#444", lw=1.8),
-                    zorder=1)
+        with col1:
+            st.markdown("### Rating Distribution")
+            fig, ax = plt.subplots(figsize=(8, 5))
+            rating_counts = df['rating'].value_counts().sort_index()
+            colors = ['#e74c3c', '#e67e22', '#f39c12', '#27ae60', '#2ecc71']
+            ax.bar(rating_counts.index, rating_counts.values, color=colors, edgecolor='#2c3e50', linewidth=1.5)
+            ax.set_xlabel('Rating', fontsize=11, fontweight='bold')
+            ax.set_ylabel('Count', fontsize=11, fontweight='bold')
+            ax.set_xticks([1, 2, 3, 4, 5])
+            ax.grid(axis='y', alpha=0.3)
+            plt.tight_layout()
+            st.pyplot(fig)
+            plt.close()
+        
+        with col2:
+            st.markdown("### Sentiment Distribution")
+            fig, ax = plt.subplots(figsize=(8, 5))
+            sentiment_counts = df['sentiment'].value_counts()
+            colors_sent = {'Positive': '#27ae60', 'Neutral': '#f39c12', 'Negative': '#e74c3c'}
+            colors_list = [colors_sent.get(s, '#95a5a6') for s in sentiment_counts.index]
+            ax.bar(sentiment_counts.index, sentiment_counts.values, color=colors_list, edgecolor='#2c3e50', linewidth=1.5)
+            ax.set_xlabel('Sentiment', fontsize=11, fontweight='bold')
+            ax.set_ylabel('Count', fontsize=11, fontweight='bold')
+            ax.grid(axis='y', alpha=0.3)
+            plt.tight_layout()
+            st.pyplot(fig)
+            plt.close()
+        
+        st.markdown("---")
+        
+        # Word length distribution
+        st.markdown("### Review Length Distribution")
+        fig, ax = plt.subplots(figsize=(12, 5))
+        word_lengths = df['cleaned_review'].str.split().str.len()
+        ax.hist(word_lengths, bins=50, color='#3498db', edgecolor='#2c3e50', alpha=0.7)
+        ax.axvline(word_lengths.mean(), color='#e74c3c', linestyle='--', linewidth=2, label=f'Mean: {word_lengths.mean():.0f} words')
+        ax.axvline(word_lengths.median(), color='#27ae60', linestyle='--', linewidth=2, label=f'Median: {word_lengths.median():.0f} words')
+        ax.set_xlabel('Review Length (words)', fontsize=11, fontweight='bold')
+        ax.set_ylabel('Frequency', fontsize=11, fontweight='bold')
+        ax.legend()
+        ax.grid(axis='y', alpha=0.3)
+        plt.tight_layout()
+        st.pyplot(fig)
+        plt.close()
+        
+        st.markdown("---")
+        
+        # Sample reviews
+        st.markdown("### Sample Reviews")
+        
+        sample_size = st.slider("Number of samples", 3, 10, 5)
+        samples = df.sample(n=sample_size)
+        
+        for idx, row in samples.iterrows():
+            sentiment_colors = {
+                'Positive': 'review-box-transformer',
+                'Neutral': 'review-box-hf',
+                'Negative': 'review-box-lstm'
+            }
+            box_class = sentiment_colors.get(row['sentiment'], 'review-box-transformer')
+            
+            st.markdown(f"""
+            <div class='{box_class}'>
+                <b>{row['item_name']}</b> - {row['rating']}/5 stars - {row['sentiment']} - {row['recommendation']}<br>
+                <br>
+                {row['cleaned_review'][:300]}{'...' if len(row['cleaned_review']) > 300 else ''}
+            </div>
+            """, unsafe_allow_html=True)
 
-    ax.text(5.5, 17.9, "COMPLETE PROJECT PIPELINE",
-            ha="center", fontsize=11,
-            fontweight="bold", color="#1a1a2e")
 
-    plt.tight_layout()
-    st.pyplot(fig)
-    plt.close(fig)
-
-    # ── 5. STEP-BY-STEP BUILD GUIDE ───────────────────────────
+elif page == "Model Information":
+    # MODEL INFO PAGE
+    st.title("Model Information")
+    
+    # Model comparison
+    st.markdown("### Model Comparison")
+    
+    comparison_data = {
+        "Feature": [
+            "Architecture",
+            "Parameters",
+            "Training Time",
+            "Inference Speed",
+            "Quality Score",
+            "Works Offline",
+            "Memory Usage",
+            "Best Use Case"
+        ],
+        "LSTM": [
+            "2-layer LSTM",
+            "~500K",
+            "15-25 min (CPU)",
+            "1-2 sec",
+            "6/10",
+            "Yes",
+            "Low (50MB)",
+            "Fast basic reviews"
+        ],
+        "Transformer": [
+            "DistilGPT-2",
+            "82M",
+            "30-60 min (CPU)",
+            "2-5 sec",
+            "9/10",
+            "Yes",
+            "Medium (350MB)",
+            "High-quality local generation"
+        ],
+        "Hugging Face": [
+            "Llama-3.2 / Mistral",
+            "3B - 7B",
+            "N/A (API)",
+            "3-8 sec",
+            "9.5/10",
+            "No",
+            "None (API)",
+            "Production-grade quality"
+        ]
+    }
+    
+    df_comparison = pd.DataFrame(comparison_data)
+    st.dataframe(df_comparison, use_container_width=True, hide_index=True)
+    
     st.markdown("---")
-    st.header("5 · Step-by-Step Build Guide")
-
-    guide_steps = [
-        ("🗂️ Step 1 · Project Setup & config.py", """
-**What:** Create folders, `config.py`, and `requirements.txt`.
-
-**Why first?** Every other module imports constants from `config.py`.
-Centralising paths means one change propagates everywhere.
-
-```python
-# config.py key settings
-MODEL_PATH       = "model/lstm_model.h5"
-TOKENIZER_PATH   = "model/tokenizer.pkl"
-MAX_SEQUENCE_LEN = 40      # sliding window size
-EMBEDDING_DIM    = 64
-LSTM_UNITS_1     = 128
-LSTM_UNITS_2     = 64
-DROPOUT_RATE     = 0.2
-BATCH_SIZE       = 32
-EPOCHS           = 80
-```
-"""),
-        ("📦 Step 2 · Data Collection", """
-**Scripts:** `scrapers/goodreads_scraper.py`, `synthetic_generator.py`, `data_collection.py`
-
-**What each does:**
-- **goodreads_scraper.py** — sends HTTP requests to Goodreads book pages,  
-  parses review text, rating, and sentiment using BeautifulSoup4
-- **synthetic_generator.py** — fills template sentences with book names,  
-  adjectives, and phrases for every sentiment/rating combination (~500 reviews)
-- **data_collection.py** — merges all CSVs into `combined_reviews.csv`  
-  with columns: `book_name`, `sentiment`, `rating`, `recommendation`, `review_text`
-
-**Why synthetic data?** Scraped data has gaps — some sentiment/rating combos have  
-very few real examples. Synthetic data guarantees balance.
-
-```bash
-python synthetic_generator.py
-python data_collection.py
-```
-"""),
-        ("🧹 Step 3 · Preprocessing — preprocess.py", """
-**Input:** `combined_reviews.csv`  
-**Output:** `cleaned_reviews.csv`
-
-**Operations (in order):**
-1. Lowercase all text
-2. `contractions.fix()` → "don't" → "do not"
-3. Strip HTML tags with regex `<[^>]+>`
-4. Remove URLs, emails, special characters
-5. Normalise whitespace
-6. **Add context prefix:**  
-   `"books positive 5stars yes atomic habits this book..."`  
-   ↑ This teaches the model that these tokens predict a certain tone
-7. Truncate to 80 words
-8. Drop rows with < 5 words
-
-```bash
-python preprocess.py
-```
-"""),
-        ("🔢 Step 4 · Tokenization — tokenize_sequences.py", """
-**Input:** `cleaned_reviews.csv`  
-**Output:** `processed_data.pkl`  containing `X`, `y`, `vocab_size`, `max_len`
-
-**Process:**
-1. Fit `Keras Tokenizer` on all review text  
-   (assigns unique integer to every word; OOV → index 1)
-2. Slide a window of `MAX_SEQUENCE_LEN = 40` tokens across each review:
-   - Window → `[w1, w2, ..., w39, w40]`
-   - `X = [w1..w39]`  (39 input tokens)
-   - `y = w40`  (label: next word index)
-3. Left-pad all X sequences with zeros
-4. Save tokenizer as `tokenizer.pkl`
-
-**Example:**
-```
-Review  : "this book is absolutely wonderful and inspiring"
-Sequence:  X = [0,0,..., this, book, is, absolutely]   y = wonderful
-```
-
-```bash
-python tokenize_sequences.py
-```
-"""),
-        ("🧠 Step 5 · LSTM Training — train_model.py", """
-**Input:** `processed_data.pkl`  
-**Output:** `lstm_model.h5`,  `training_history.pkl`
-
-**Architecture:**
-```
-Input (39 token IDs)
-  → Embedding(vocab_size, 64)          # trainable word vectors
-  → LSTM(128, return_sequences=True)   # local patterns
-  → Dropout(0.2)                       # regularisation
-  → LSTM(64, return_sequences=False)   # global context
-  → Dropout(0.2)
-  → Dense(vocab_size, activation='softmax')  # next-word probs
-```
-
-**Loss:** `sparse_categorical_crossentropy`  
-(y is an integer index — saves memory vs one-hot)
-
-**Callbacks:**
-- `EarlyStopping(patience=8)` — stops if val_loss stalls
-- `ReduceLROnPlateau(patience=4, factor=0.5)` — halves LR when stuck
-- `ModelCheckpoint` — saves best weights automatically
-
-```bash
-python train_model.py
-# CPU: ~15–25 min   |   GPU: ~5 min
-```
-"""),
-        ("📊 Step 6 · Evaluation & Generation", """
-**evaluate_model.py:**
-- Loads `training_history.pkl`
-- Plots loss + accuracy curves → saves PNGs to `model/`
-- Computes **perplexity = exp(val_loss)** (lower = better)
-- Prints model summary + total parameter count
-- Calls `generate_review.py` for 5 sample reviews
-
-**generate_review.py — generation loop:**
-1. Build seed: `"books {sentiment} {rating}stars {rec} {title}"`
-2. Verify every seed token is in vocab (replace unknowns with fallbacks)
-3. For each word to generate:
-   - Tokenise + pad context to length 39
-   - LSTM → softmax over vocab
-   - Zero out banned tokens (HTML noise, foreign words)
-   - Apply repetition penalty (recent 8 tokens × 0.6)
-   - Temperature-sample next word
-   - Append word; repeat
-4. Post-process: capitalise sentences, fix spacing
-
-```bash
-python evaluate_model.py
-python generate_review.py
-```
-"""),
-        ("🖥️ Step 7 · Streamlit App — app.py", """
-**What:** 5-page interactive web UI.
-
-| Sidebar Page | Content |
-|---|---|
-| 🏠 Home | Overview, metric cards (val acc, perplexity, vocab size) |
-| ✍️ Generate | Book title + sentiment + rating → generated review with star display |
-| 📊 Dataset | Row count, sentiment/rating/length charts |
-| 🧠 Model Info | Architecture table, hyper-params, live training curves, vocab |
-| 📖 README | This full guide + all flowcharts |
-
-**Key fix in this file — `_patch_keras_for_pickle()`:**  
-Injects `tensorflow.keras` as a shim for `keras` in `sys.modules` before  
-`pickle.load()` runs, resolving `ModuleNotFoundError: No module named 'keras'`.
-
-```bash
-streamlit run app.py
-# Open → http://localhost:8501
-```
-"""),
-    ]
-
-    for title, content in guide_steps:
-        with st.expander(title, expanded=False):
-            st.markdown(content)
-
-    # ── 6. LSTM ARCHITECTURE DIAGRAM ─────────────────────────
+    
+    # Training history
+    history = load_training_history()
+    
+    if history:
+        st.markdown("### LSTM Training Metrics")
+        
+        col1, col2 = st.columns(2)
+        
+        with col1:
+            st.markdown("#### Training Loss")
+            fig, ax = plt.subplots(figsize=(8, 5))
+            epochs = range(1, len(history['loss']) + 1)
+            ax.plot(epochs, history['loss'], 'o-', color='#3498db', linewidth=2, markersize=4, label='Training Loss')
+            ax.plot(epochs, history['val_loss'], 's-', color='#e74c3c', linewidth=2, markersize=4, label='Validation Loss')
+            ax.set_xlabel('Epoch', fontsize=11, fontweight='bold')
+            ax.set_ylabel('Loss', fontsize=11, fontweight='bold')
+            ax.legend()
+            ax.grid(alpha=0.3)
+            plt.tight_layout()
+            st.pyplot(fig)
+            plt.close()
+        
+        with col2:
+            st.markdown("#### Training Accuracy")
+            fig, ax = plt.subplots(figsize=(8, 5))
+            ax.plot(epochs, [a*100 for a in history['accuracy']], 'o-', color='#27ae60', linewidth=2, markersize=4, label='Training Accuracy')
+            ax.plot(epochs, [a*100 for a in history['val_accuracy']], 's-', color='#f39c12', linewidth=2, markersize=4, label='Validation Accuracy')
+            ax.set_xlabel('Epoch', fontsize=11, fontweight='bold')
+            ax.set_ylabel('Accuracy (%)', fontsize=11, fontweight='bold')
+            ax.legend()
+            ax.grid(alpha=0.3)
+            plt.tight_layout()
+            st.pyplot(fig)
+            plt.close()
+        
+        # Best metrics
+        st.markdown("---")
+        st.markdown("### Best Performance Metrics")
+        
+        best_epoch = int(min(range(len(history['val_loss'])), key=lambda i: history['val_loss'][i])) + 1
+        best_val_loss = min(history['val_loss'])
+        best_val_acc = history['val_accuracy'][best_epoch - 1]
+        final_train_acc = history['accuracy'][-1]
+        
+        col1, col2, col3, col4 = st.columns(4)
+        
+        with col1:
+            st.markdown(f"""
+            <div class='metric-card'>
+                <h2>{best_epoch}</h2>
+                <p>Best Epoch</p>
+            </div>
+            """, unsafe_allow_html=True)
+        
+        with col2:
+            st.markdown(f"""
+            <div class='metric-card'>
+                <h2>{best_val_loss:.3f}</h2>
+                <p>Val Loss</p>
+            </div>
+            """, unsafe_allow_html=True)
+        
+        with col3:
+            st.markdown(f"""
+            <div class='metric-card'>
+                <h2>{best_val_acc*100:.1f}%</h2>
+                <p>Val Accuracy</p>
+            </div>
+            """, unsafe_allow_html=True)
+        
+        with col4:
+            perplexity = math.exp(best_val_loss)
+            st.markdown(f"""
+            <div class='metric-card'>
+                <h2>{perplexity:.1f}</h2>
+                <p>Perplexity</p>
+            </div>
+            """, unsafe_allow_html=True)
+    
     st.markdown("---")
-    st.header("6 · LSTM Architecture Diagram")
-
+    
+    # Architecture diagrams
+    st.markdown("### LSTM Architecture")
+    
     fig, ax = plt.subplots(figsize=(10, 8))
-    ax.set_xlim(0, 10); ax.set_ylim(0, 15); ax.axis("off")
-
-    arch_layers = [
-        (5, 13.5, "INPUT  —  39 padded token IDs",                    "#e8f5e9","#388E3C"),
-        (5, 11.5, "EMBEDDING  (vocab_size × 64)\nTrainable dense word vectors",  "#e3f2fd","#1565C0"),
-        (5,  9.2, "LSTM 1  —  128 units\nreturn_sequences=True\nCaptures local phrases & collocations", "#f3e5f5","#6A1B9A"),
-        (5,  6.9, "DROPOUT 1  —  rate=0.2\nRandomly zeros 20% of activations during training", "#fff8e1","#F57F17"),
-        (5,  4.8, "LSTM 2  —  64 units\nreturn_sequences=False\nCompresses sequence to context vector",  "#f3e5f5","#6A1B9A"),
-        (5,  2.7, "DROPOUT 2  —  rate=0.2",                           "#fff8e1","#F57F17"),
-        (5,  0.8, "DENSE softmax  —  vocab_size units\nOutput: P(next word | context)",               "#ffebee","#B71C1C"),
+    ax.set_xlim(0, 10)
+    ax.set_ylim(0, 15)
+    ax.axis("off")
+    
+    layers = [
+        (5, 13.5, "INPUT\n39 token IDs", "#d5f4e6", "#27ae60"),
+        (5, 11.5, "EMBEDDING\nvocab_size x 64", "#d6eaf8", "#3498db"),
+        (5, 9.2, "LSTM Layer 1\n128 units", "#e8daef", "#8e44ad"),
+        (5, 6.9, "DROPOUT\nrate=0.2", "#fcf3cf", "#f39c12"),
+        (5, 4.8, "LSTM Layer 2\n64 units", "#e8daef", "#8e44ad"),
+        (5, 2.7, "DROPOUT\nrate=0.2", "#fcf3cf", "#f39c12"),
+        (5, 0.8, "DENSE + SOFTMAX\nvocab_size output", "#fadbd8", "#e74c3c"),
     ]
-
-    for x, y, label, fc, ec in arch_layers:
+    
+    for x, y, label, fc, ec in layers:
         ax.add_patch(FancyBboxPatch(
             (x-4.2, y-0.75), 8.4, 1.5,
             boxstyle="round,pad=0.1",
-            facecolor=fc, edgecolor=ec, linewidth=2, zorder=2))
-        ax.text(x, y, label, ha="center", va="center",
-                fontsize=8.5, fontweight="bold",
-                multialignment="center", zorder=3)
+            facecolor=fc,
+            edgecolor=ec,
+            linewidth=2,
+            zorder=2
+        ))
+        ax.text(
+            x, y, label,
+            ha="center",
+            va="center",
+            fontsize=9,
+            fontweight="bold",
+            multialignment="center",
+            zorder=3
+        )
+    
+    for i in range(len(layers) - 1):
+        ax.annotate(
+            "",
+            xy=(5, layers[i+1][1] + 0.75),
+            xytext=(5, layers[i][1] - 0.75),
+            arrowprops=dict(arrowstyle="-|>", color="#2c3e50", lw=2),
+            zorder=1
+        )
+    
+    ax.text(
+        5, 14.6,
+        "LSTM Architecture - Layer by Layer",
+        ha="center",
+        fontsize=12,
+        fontweight="bold",
+        color="#2c3e50"
+    )
+    
+    plt.tight_layout()
+    st.pyplot(fig)
+    plt.close()
 
-    for i in range(len(arch_layers)-1):
-        _, y_top,*_ = arch_layers[i]
-        _, y_bot,*_ = arch_layers[i+1]
-        ax.annotate("", xy=(5, y_bot+0.75), xytext=(5, y_top-0.75),
-                    arrowprops=dict(arrowstyle="-|>", color="#444", lw=1.8), zorder=1)
 
-    ax.text(5, 14.6, "LSTM MODEL — Layer-by-Layer Architecture",
-            ha="center", fontsize=11, fontweight="bold", color="#1a1a2e")
-    plt.tight_layout(); st.pyplot(fig); plt.close(fig)
-
-    # ── 7. DATA FLOW DIAGRAM ─────────────────────────────────
-    st.markdown("---")
-    st.header("7 · Data Flow Diagram")
-
-    fig, ax = plt.subplots(figsize=(13, 5))
-    ax.set_xlim(0, 13); ax.set_ylim(0, 6); ax.axis("off")
-
-    nodes = [
-        (1.3, 5.0, "Goodreads\nScraper",           "#c8e6c9","#388E3C"),
-        (1.3, 3.0, "Synthetic\nGenerator",          "#fff9c4","#F57F17"),
-        (1.3, 1.0, "CSV Upload",                    "#e3f2fd","#1565C0"),
-        (4.2, 3.0, "data_collection\ncombined.csv", "#f3e5f5","#6A1B9A"),
-        (7.0, 3.0, "preprocess\ncleaned.csv",       "#fce4ec","#C62828"),
-        (9.8, 4.5, "tokenize\nprocessed.pkl",       "#e8f5e9","#388E3C"),
-        (9.8, 1.5, "train_model\nlstm.h5",          "#e3f2fd","#1565C0"),
-        (12.2,3.0, "generate\n+ app.py",            "#fff8e1","#F57F17"),
-    ]
-    for x, y, label, fc, ec in nodes:
-        ax.add_patch(FancyBboxPatch(
-            (x-1.0, y-0.55), 2.0, 1.1,
-            boxstyle="round,pad=0.08",
-            facecolor=fc, edgecolor=ec, linewidth=1.8, zorder=2))
-        ax.text(x, y, label, ha="center", va="center",
-                fontsize=7.5, fontweight="bold",
-                multialignment="center", zorder=3)
-
-    arrows = [
-        (2.3,5.0,3.2,3.4), (2.3,3.0,3.2,3.0), (2.3,1.0,3.2,2.6),
-        (5.2,3.0,6.0,3.0),
-        (8.0,3.4,8.8,4.2), (8.0,2.6,8.8,1.8),
-        (10.8,4.5,11.2,3.4),(10.8,1.5,11.2,2.6),
-    ]
-    for x1,y1,x2,y2 in arrows:
-        ax.annotate("", xy=(x2,y2), xytext=(x1,y1),
-                    arrowprops=dict(arrowstyle="-|>", color="#555", lw=1.5), zorder=1)
-
-    ax.text(6.5, 5.7, "DATA FLOW — Raw Sources → Model → Generated Review",
-            ha="center", fontsize=10, fontweight="bold", color="#1a1a2e")
-    plt.tight_layout(); st.pyplot(fig); plt.close(fig)
-
-    # ── 8. TEXT GENERATION ALGORITHM FLOWCHART ───────────────
-    st.markdown("---")
-    st.header("8 · Text Generation Algorithm Flowchart")
-
-    fig, ax = plt.subplots(figsize=(10, 11))
-    ax.set_xlim(0, 10); ax.set_ylim(-1, 20); ax.axis("off")
-
-    gen_steps = [
-        (5, 19,   "USER INPUT\nbook_name · sentiment · rating · recommendation",    "#e8f5e9","#388E3C", "rect"),
-        (5, 17,   "BUILD SEED\n'books {sentiment} {rating}stars {rec} {book_name}'","#e3f2fd","#1565C0", "rect"),
-        (5, 15,   "VERIFY SEED TOKENS\nreplace OOV tokens with known fallbacks",    "#fff8e1","#F57F17", "rect"),
-        (5, 13,   "TOKENISE + PAD CONTEXT\npad to length MAX_SEQ_LEN - 1 = 39",    "#f3e5f5","#6A1B9A", "rect"),
-        (5, 11,   "LSTM FORWARD PASS\nsoftmax → P(word) for all vocab_size words",  "#fce4ec","#C62828", "rect"),
-        (5,  9,   "ZERO OUT BAN LIST\nHTML noise, foreign words, single chars → 0", "#fff8e1","#F57F17", "rect"),
-        (5,  7,   "APPLY REPETITION PENALTY\nlast-8 tokens × 0.6",                 "#fff8e1","#F57F17", "rect"),
-        (5,  5,   "TEMPERATURE SAMPLING\nlogits / T → softmax → np.random.choice",  "#e3f2fd","#1565C0", "rect"),
-        (5,  3,   "APPEND WORD TO OUTPUT\ncurrent_text += next_word",               "#e8f5e9","#388E3C", "rect"),
-        (5,  1,   "REACHED MAX_WORDS?\n✅ Yes → POST-PROCESS & RETURN\n🔄 No → loop back to TOKENISE", "#f3e5f5","#6A1B9A", "diamond"),
-    ]
-
-    for x, y, label, fc, ec, shape in gen_steps:
-        if shape == "diamond":
-            diamond = plt.Polygon(
-                [[x,y+0.9],[x+4,y],[x,y-0.9],[x-4,y]],
-                closed=True, facecolor=fc, edgecolor=ec, linewidth=2, zorder=2)
-            ax.add_patch(diamond)
-        else:
-            ax.add_patch(FancyBboxPatch(
-                (x-4.0, y-0.65), 8.0, 1.3,
-                boxstyle="round,pad=0.1",
-                facecolor=fc, edgecolor=ec, linewidth=2, zorder=2))
-        ax.text(x, y, label, ha="center", va="center",
-                fontsize=7.8, fontweight="bold",
-                multialignment="center", zorder=3)
-
-    # Straight arrows between steps
-    for i in range(len(gen_steps)-1):
-        _, y_top,*_ = gen_steps[i]
-        _, y_bot,*_ = gen_steps[i+1]
-        ax.annotate("", xy=(5, y_bot+0.65), xytext=(5, y_top-0.65),
-                    arrowprops=dict(arrowstyle="-|>", color="#444", lw=1.7), zorder=1)
-
-    # Loop-back dashed arrow from diamond back to "TOKENISE"
-    ax.annotate("", xy=(9.5, 13), xytext=(9.5, 1),
-                arrowprops=dict(arrowstyle="-|>", color="#888",
-                                lw=1.4, linestyle="dashed"))
-    ax.annotate("", xy=(9.0, 13), xytext=(9.5, 13),
-                arrowprops=dict(arrowstyle="-|>", color="#888", lw=1.4))
-    ax.text(9.7, 7, "loop\n(No)", fontsize=8, color="#888",
-            rotation=90, va="center")
-
-    ax.text(5, 19.8, "TEXT GENERATION ALGORITHM — Step by Step",
-            ha="center", fontsize=10, fontweight="bold", color="#1a1a2e")
-    plt.tight_layout(); st.pyplot(fig); plt.close(fig)
-
-    # ── 9. MODEL RESULTS ──────────────────────────────────────
-    st.markdown("---")
-    st.header("9 · Model Results")
+else:  # Documentation
+    # DOCUMENTATION PAGE
+    st.title("Documentation")
+    
     st.markdown("""
-<div class='readme-section'>
-
-| Metric | Value | Interpretation |
-|---|---|---|
-| **Best Epoch** | 15 | EarlyStopping triggered at epoch 23; best weights at 15 |
-| **Val Loss** | 4.1878 | sparse_categorical_crossentropy at best epoch |
-| **Val Accuracy** | 47.2% | Predicts correct next word ~47% of the time |
-| **Perplexity** | ≈ 65.9 | Model is uncertain between ~66 words on average |
-| **Train Accuracy** | ~49% | Train/val gap < 2% — minimal overfitting ✅ |
-
-### Interpreting the accuracy curves
-
-- **Val accuracy > Train accuracy early on** — this is expected and healthy.  
-  During training, Dropout zeros 20% of neurons (harder task).  
-  During validation, all neurons are active (easier) → val is higher early.
-
-- **Both curves still rising at epoch 23** — the model hadn't fully peaked,  
-  but val_loss had started creeping up (epoch 15 was optimal), so  
-  `ModelCheckpoint` correctly saved epoch 15 weights.
-
-### Perplexity context
-
-| Model | Data | Perplexity |
-|---|---|---|
-| GPT-2 (large) | News text | ~35 |
-| This LSTM | Book reviews | ~65.9 |
-| Random guess (7k vocab) | — | 7,000 |
-
-Our LSTM's 65.9 is very strong for a small architecture trained on a domain-specific dataset.
-
-</div>
-""", unsafe_allow_html=True)
-
-    # ── 10. HOW TO RUN ────────────────────────────────────────
-    st.markdown("---")
-    st.header("10 · How to Run — Complete Setup")
-    st.code("""
-# 1. Unzip and enter project
-cd review_generator_project
-
-# 2. Create and activate virtual environment
-python -m venv venv
-venv\\Scripts\\activate        # Windows
-source venv/bin/activate      # Mac / Linux
-
-# 3. Install all dependencies
-pip install -r requirements.txt
-
-# 4. Download NLTK data
-python -c "import nltk; nltk.download('all')"
-
-# ── Data pipeline ──────────────────────────────────────────
-# 5. Generate synthetic reviews
-python synthetic_generator.py
-
-# 6. Merge all sources
-python data_collection.py
-
-# 7. Preprocess (clean + add prefix)
-python preprocess.py
-
-# 8. Tokenize and build n-gram sequences
-python tokenize_sequences.py
-
-# ── Model pipeline ─────────────────────────────────────────
-# 9. Train the LSTM  (~15-25 min CPU | ~5 min GPU)
-python train_model.py
-
-# 10. Evaluate (plots + sample reviews)
-python evaluate_model.py
-
-# 11. Test generation in console
-python generate_review.py
-
-# ── Launch UI ──────────────────────────────────────────────
-# 12. Start Streamlit app
-streamlit run app.py
-# → Open http://localhost:8501
-""", language="bash")
-
-    # ── 11. TROUBLESHOOTING ───────────────────────────────────
-    st.markdown("---")
-    st.header("11 · Troubleshooting")
+    <div class='info-banner'>
+    <h3 style='margin-top:0; color:white;'>Complete Project Documentation</h3>
+    <p style='color:white; margin-bottom:0;'>
+    Comprehensive guide covering installation, usage, and development of the 
+    AI Book Review Generator system.
+    </p>
+    </div>
+    """, unsafe_allow_html=True)
+    
+    # Table of contents
+    st.markdown("### Table of Contents")
     st.markdown("""
-<div class='readme-section'>
-
-| Error | Cause | Fix |
-|---|---|---|
-| `ModuleNotFoundError: No module named 'keras'` | Tokenizer saved with `tensorflow.keras`; env has standalone `keras` | ✅ Already fixed via `_patch_keras_for_pickle()` in this `app.py` |
-| `FileNotFoundError: lstm_model.h5` | Model not trained | Run `python train_model.py` |
-| `FileNotFoundError: tokenizer.pkl` | Tokenisation skipped | Run `python tokenize_sequences.py` |
-| `FileNotFoundError: cleaned_reviews.csv` | Preprocessing skipped | Run `python preprocess.py` |
-| `ValueError: Input shape mismatch` | `MAX_SEQUENCE_LEN` changed after training | Keep `config.py` values consistent |
-| Generated text is gibberish | Temperature too high / underfit model | Lower temperature to 0.35–0.45 |
-| Generated text is too repetitive | Repetition penalty too weak | In `generate_review.py`, lower penalty from 0.6 → 0.4 |
-| `streamlit: command not found` | Streamlit not installed | `pip install streamlit` |
-| Scraper returns 0 reviews | Site blocked / HTML changed | Use synthetic data only |
-| App slow on first generation | Model loading for first time | Cached after first call — subsequent calls are fast |
-
-</div>
-""", unsafe_allow_html=True)
-
-    st.success(
-        "✅ You've read the full guide! Head to **✍️ Generate Review** in the sidebar to try the model.")
+    1. [Installation](#installation)
+    2. [Quick Start](#quick-start)
+    3. [Model Training](#model-training)
+    4. [API Configuration](#api-configuration)
+    5. [Generation Parameters](#generation-parameters)
+    6. [Troubleshooting](#troubleshooting)
+    7. [Technical Details](#technical-details)
+    """)
+    
+    st.markdown("---")
+    
+    # Installation
+    st.markdown("### 1. Installation")
+    st.markdown("""
+    <div class='readme-section'>
+    
+    **Requirements:**
+    - Python 3.8+
+    - pip package manager
+    - (Optional) CUDA for GPU acceleration
+    
+    **Install Dependencies:**
+    ```bash
+    pip install -r requirements.txt
+    ```
+    
+    **Additional Packages for Transformers:**
+    ```bash
+    pip install transformers torch accelerate datasets
+    ```
+    
+    </div>
+    """, unsafe_allow_html=True)
+    
+    # Quick Start
+    st.markdown("### 2. Quick Start")
+    st.markdown("""
+    <div class='readme-section'>
+    
+    **Using Pre-trained Models:**
+    ```bash
+    # Launch the application
+    streamlit run app.py
+    ```
+    
+    **Training from Scratch:**
+    ```bash
+    # 1. Prepare data
+    python data_collection.py
+    python preprocess.py
+    
+    # 2. Train LSTM
+    python tokenize_sequences.py
+    python train_model.py
+    
+    # 3. Train Transformer (optional)
+    python train_transformer.py
+    
+    # 4. Launch app
+    streamlit run app.py
+    ```
+    
+    </div>
+    """, unsafe_allow_html=True)
+    
+    # Model Training
+    st.markdown("### 3. Model Training")
+    st.markdown("""
+    <div class='readme-section'>
+    
+    **LSTM Training:**
+    - Duration: 15-25 minutes on CPU
+    - Model size: ~13MB
+    - Configuration: `config.py`
+    
+    **Transformer Training:**
+    - Duration: 30-60 minutes on CPU, 5-10 minutes on GPU
+    - Model: DistilGPT-2 (82M parameters)
+    - Model size: ~350MB
+    - Fine-tuned on your review dataset
+    
+    **Training Commands:**
+    ```bash
+    # LSTM
+    python train_model.py
+    
+    # Transformer
+    python train_transformer.py
+    ```
+    
+    </div>
+    """, unsafe_allow_html=True)
+    
+    # API Configuration
+    st.markdown("### 4. API Configuration")
+    st.markdown("""
+    <div class='readme-section'>
+    
+    **Hugging Face API:**
+    
+    1. Create account at [huggingface.co](https://huggingface.co)
+    2. Generate API token at [Settings > Access Tokens](https://huggingface.co/settings/tokens)
+    3. Configure in app:
+       - Option 1: Enter in sidebar settings
+       - Option 2: Set environment variable `HF_API_TOKEN`
+    
+    **Free Tier Limits:**
+    - 100,000 characters per month
+    - 60 requests per minute
+    - Multiple model access
+    - No credit card required
+    
+    **Pro Tier ($9/month):**
+    - 2M monthly credits (20x increase)
+    - Higher rate limits
+    - Priority access
+    
+    </div>
+    """, unsafe_allow_html=True)
+    
+    # Generation Parameters
+    st.markdown("### 5. Generation Parameters")
+    st.markdown("""
+    <div class='readme-section'>
+    
+    **Common Parameters:**
+    - **Book Name**: Title of the book
+    - **Sentiment**: Positive, Neutral, or Negative
+    - **Rating**: 1-5 stars
+    - **Recommendation**: Yes, No, or Maybe
+    - **Max Words**: Target review length (50-200)
+    
+    **Model-Specific:**
+    - **Temperature** (LSTM/Transformer): 0.3-1.2
+      - Lower: More predictable, conservative
+      - Higher: More creative, diverse
+    
+    **Quality Tips:**
+    - Use Transformer for best local quality
+    - Use HF API for production requirements
+    - Use LSTM for fast prototyping
+    - Enable Compare mode to evaluate outputs
+    
+    </div>
+    """, unsafe_allow_html=True)
+    
+    # Troubleshooting
+    st.markdown("### 6. Troubleshooting")
+    st.markdown("""
+    <div class='readme-section'>
+    
+    **Common Issues:**
+    
+    | Error | Solution |
+    |-------|----------|
+    | "Transformer model not found" | Run `python train_transformer.py` |
+    | "LSTM model not found" | Run `python train_model.py` |
+    | "HF API token not configured" | Add token in sidebar settings |
+    | "Rate limit exceeded" | Wait 60 seconds or upgrade to Pro |
+    | "Model loading (503 error)" | Wait 20 seconds and retry |
+    | Out of memory during training | Reduce batch size in config.py |
+    | Poor quality output | Adjust temperature or try different engine |
+    
+    **Performance Tips:**
+    - Use GPU for faster transformer training
+    - Close other applications during training
+    - Use batch processing for multiple reviews
+    - Cache models in session state
+    
+    </div>
+    """, unsafe_allow_html=True)
+    
+    # Technical Details
+    st.markdown("### 7. Technical Details")
+    st.markdown("""
+    <div class='readme-section'>
+    
+    **LSTM Architecture:**
+    - Embedding layer: vocab_size x 64
+    - LSTM 1: 128 units, return_sequences=True
+    - Dropout: 0.2
+    - LSTM 2: 64 units
+    - Dropout: 0.2
+    - Dense: vocab_size, softmax activation
+    
+    **Transformer Architecture:**
+    - Base: DistilGPT-2
+    - Fine-tuned on review dataset
+    - Sequence length: 256 tokens
+    - Learning rate: 5e-5
+    - Epochs: 3-5
+    
+    **Hugging Face Models:**
+    - Primary: meta-llama/Llama-3.2-3B-Instruct
+    - Fallback 1: mistralai/Mistral-7B-Instruct-v0.2
+    - Fallback 2: HuggingFaceH4/zephyr-7b-beta
+    
+    **Data Pipeline:**
+    1. Raw data collection (Goodreads, synthetic)
+    2. Preprocessing (cleaning, filtering)
+    3. Tokenization (vocabulary building)
+    4. Training (LSTM/Transformer)
+    5. Generation (API integration)
+    
+    </div>
+    """, unsafe_allow_html=True)
+    
+    st.markdown("---")
+    
+    st.success("Documentation complete! For support, check GitHub issues or contact the development team.")
